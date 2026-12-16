@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.graphics.Color
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -90,11 +91,17 @@ class NowBarBridgeService : NotificationListenerService() {
         val shortChip = (extractedMetric ?: config.appName.take(10)).take(14)
         val estimatedProgress = estimateProgress(combined)
 
+        val liveExtras = Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            if (config.showInStatusBar) {
+                putString("android.shortCriticalText", shortChip)
+            }
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle(title.ifBlank { config.appName })
             .setContentText(body.ifBlank { "Canlı takip aktif" })
-            .setRequestPromotedOngoing(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, estimatedProgress, false)
@@ -106,13 +113,11 @@ class NowBarBridgeService : NotificationListenerService() {
                     NotificationCompat.VISIBILITY_PRIVATE
                 }
             )
+            .addExtras(liveExtras)
 
-        if (config.showInStatusBar) {
-            builder.setShortCriticalText(shortChip)
-        }
-
-        sbn.notification.contentIntent?.let { pendingIntent ->
-            builder.setContentIntent(pendingIntent)
+        val contentIntent = sbn.notification.contentIntent
+        if (contentIntent != null) {
+            builder.setContentIntent(contentIntent)
         }
 
         val nm = getSystemService(NotificationManager::class.java)
