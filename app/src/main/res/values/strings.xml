@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NowBridge</string>
+    <string name="service_label">NowBridge Bildirim Köprüsü</string>
+</resources>
