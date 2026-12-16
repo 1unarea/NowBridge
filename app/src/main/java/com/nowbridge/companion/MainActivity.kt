@@ -171,17 +171,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendTestNowBarCard() {
+        val liveExtras = Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            putString("android.shortCriticalText", "500T · 4 dk")
+        }
+
         val notification = NotificationCompat.Builder(this, NowBarBridgeService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle("Moovit · 500T Canlı Yolculuk")
             .setContentText("Otobüs 4 dk içinde durağa geliyor. 3 durak sonra inin.")
-            .setShortCriticalText("500T · 4 dk")
-            .setRequestPromotedOngoing(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, 64, false)
             .setColor(Color.parseColor("#F97316"))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addExtras(liveExtras)
             .build()
 
         val nm = getSystemService(NotificationManager::class.java)
