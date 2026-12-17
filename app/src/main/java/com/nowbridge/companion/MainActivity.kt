@@ -290,5 +290,4 @@ class MainActivity : AppCompatActivity() {
     private fun isNotificationListenerEnabled(): Boolean {
         return NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
     }
-    }
 }
