@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -20,13 +21,6 @@ data class NowBarPostResult(
     val summary: String
 )
 
-/**
- * Samsung One UI Now Bar uyumlu bildirim yayınlayıcı:
- * - Android 16 / One UI 8+ (API 36+): Native Notification.ProgressStyle + setShortCriticalText + "android.requestPromotedOngoing"
- * - Android 15 / One UI 7 (API 34-35) veya Uyumluluk Modu: MediaSession + Notification.MediaStyle
- *   (One UI 7 Now Bar üçüncü parti canlı bildirimlere kapalıdır, ancak aktif MediaSession kartlarını
- *   kilit ekranı ve AOD Now Bar'ında yerel olarak gösterir.)
- */
 object NowBarNotifier {
 
     const val LIVE_CHANNEL_ID = "nowbridge_live_updates_v3"
@@ -41,7 +35,6 @@ object NowBarNotifier {
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
 
-        // One UI 8/9: Kanal IMPORTANCE_DEFAULT veya IMPORTANCE_HIGH olmalı (Sessiz / IMPORTANCE_MIN olmamalı)
         val liveChannel = NotificationChannel(
             LIVE_CHANNEL_ID,
             "NowBridge Canlı Güncellemeler (One UI 8/9)",
@@ -94,10 +87,6 @@ object NowBarNotifier {
         return prefs.getString(KEY_LAST_LOGS, "").orEmpty()
     }
 
-    /**
-     * Android 16 / Android 17 (API 36+) ve Samsung One UI 8 / 9 Native Live Updates (ProgressStyle).
-     * Dikkat: setColorized(true) veya custom RemoteViews kullanılmaz (promosyonu engeller).
-     */
     fun postAndroid16LiveUpdate(
         context: Context,
         notificationId: Int,
@@ -108,7 +97,8 @@ object NowBarNotifier {
         accentHex: String,
         showInStatusBar: Boolean,
         showOnLockscreen: Boolean,
-        contentIntent: PendingIntent? = null
+        contentIntent: PendingIntent? = null,
+        largeIcon: Bitmap? = null
     ): NowBarPostResult {
         ensureChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -144,6 +134,9 @@ object NowBarNotifier {
                 )
                 .addExtras(promotedExtras)
 
+            if (largeIcon != null) {
+                builder.setLargeIcon(largeIcon)
+            }
             if (showInStatusBar && shortChip.isNotBlank()) {
                 builder.setShortCriticalText(shortChip.take(14))
             }
@@ -162,7 +155,7 @@ object NowBarNotifier {
                 if (!canPost) {
                     append("Çözüm: 3. düğmeden Canlı Güncelleme iznini açın ve 4. düğmeden Geliştirici Seçenekleri > 'Tüm uygulamalar için canlı bildirimler' ayarını kapatıp tekrar açın.")
                 } else if (isPromotable) {
-                    append("Bildirim tüm Android 16/17 Now Bar şartlarını karşılıyor. Yine görünmüyorsa Geliştirici Seçenekleri > 'Tüm uygulamalar için canlı bildirimler' anahtarını kapatıp açın ve Ayarlar > Now Bar > Canlı bildirimler altından NowBridge'i etkinleştirin.")
+                    append("Bildirim tüm Android 16/17 Now Bar şartlarını karşılıyor.")
                 } else {
                     append("Uyarı: Sistem bu bildirimi promosyon şartlarına uygun bulmadı.")
                 }
@@ -177,7 +170,6 @@ object NowBarNotifier {
             )
         }
 
-        // Android 15 (API 35) ve altı: Live Updates API yok -> kullanıcıyı bilgilendirip standart ongoing gönder
         val legacyNotification = Notification.Builder(context, LIVE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle(title)
@@ -187,7 +179,10 @@ object NowBarNotifier {
             .setProgress(100, safeProgress, false)
             .setColor(accentColor)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .apply { if (contentIntent != null) setContentIntent(contentIntent) }
+            .apply {
+                if (largeIcon != null) setLargeIcon(largeIcon)
+                if (contentIntent != null) setContentIntent(contentIntent)
+            }
             .build()
 
         nm.notify(notificationId, legacyNotification)
@@ -197,14 +192,10 @@ object NowBarNotifier {
             apiLevel = Build.VERSION.SDK_INT,
             canPostPromoted = false,
             hasPromotableCharacteristics = false,
-            summary = "Cihazınız Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) çalıştırıyor. Android 16 Live Updates (API 36) bu sürümde yok; Samsung One UI 7 Now Bar için aşağıdaki MediaSession modunu kullanın."
+            summary = "Cihazınız Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) çalıştırıyor. Samsung One UI 7 Now Bar için MediaSession modunu kullanın."
         )
     }
 
-    /**
-     * One UI 7 (Android 15) ve One UI 8 (Android 16) üzerinde root veya gizli ayar gerektirmeden
-     * Now Bar'da anında görünen MediaSession canlı kartı.
-     */
     fun postMediaSessionNowBar(
         context: Context,
         notificationId: Int,
@@ -212,7 +203,8 @@ object NowBarNotifier {
         subtitle: String,
         progress: Int,
         accentHex: String,
-        contentIntent: PendingIntent? = null
+        contentIntent: PendingIntent? = null,
+        largeIcon: Bitmap? = null
     ): NowBarPostResult {
         ensureChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -222,19 +214,23 @@ object NowBarNotifier {
             mediaSession = it
         }
 
-        val metadata = MediaMetadata.Builder()
+        val metadataBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "NowBridge Canlı Takip")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 100_000L)
-            .build()
+
+        if (largeIcon != null) {
+            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, largeIcon)
+            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, largeIcon)
+        }
 
         val playbackState = PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
             .setState(PlaybackState.STATE_PLAYING, safeProgress * 1000L, 0f)
             .build()
 
-        session.setMetadata(metadata)
+        session.setMetadata(metadataBuilder.build())
         session.setPlaybackState(playbackState)
         session.isActive = true
 
@@ -248,6 +244,9 @@ object NowBarNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
 
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon)
+        }
         if (contentIntent != null) {
             builder.setContentIntent(contentIntent)
         }
@@ -259,7 +258,7 @@ object NowBarNotifier {
             apiLevel = Build.VERSION.SDK_INT,
             canPostPromoted = null,
             hasPromotableCharacteristics = null,
-            summary = "MediaSession Now Bar kartı yayınlandı. Kilit ekranını kilitleyip uyandırın; alt kısımdaki Now Bar'da '$title' görünecektir (Ayarlar > Now Bar > Medya oynatıcı açık olmalı)."
+            summary = "MediaSession Now Bar kartı yayınlandı."
         )
     }
 
