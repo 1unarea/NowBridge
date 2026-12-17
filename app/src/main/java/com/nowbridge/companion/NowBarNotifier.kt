@@ -22,7 +22,7 @@ data class NowBarPostResult(
 
 /**
  * Samsung One UI Now Bar uyumlu bildirim yayınlayıcı:
- * - Android 16 / One UI 8+ (API 36+): Native Notification.ProgressStyle + setShortCriticalText + EXTRA_REQUEST_PROMOTED_ONGOING
+ * - Android 16 / One UI 8+ (API 36+): Native Notification.ProgressStyle + setShortCriticalText + "android.requestPromotedOngoing"
  * - Android 15 / One UI 7 (API 34-35) veya Uyumluluk Modu: MediaSession + Notification.MediaStyle
  *   (One UI 7 Now Bar üçüncü parti canlı bildirimlere kapalıdır, ancak aktif MediaSession kartlarını
  *   kilit ekranı ve AOD Now Bar'ında yerel olarak gösterir.)
@@ -124,7 +124,7 @@ object NowBarNotifier {
                 )
 
             val promotedExtras = Bundle().apply {
-                putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                putBoolean("android.requestPromotedOngoing", true)
             }
 
             val builder = Notification.Builder(context, LIVE_CHANNEL_ID)
