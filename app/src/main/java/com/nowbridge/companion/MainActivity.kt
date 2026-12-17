@@ -287,8 +287,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
-        val cn = ComponentName(this, NowBarBridgeService::class.java)
-        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-        return flat?.contains(cn.flattenToString()) == true
+        return NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+    }
     }
 }
