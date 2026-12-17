@@ -1,25 +1,25 @@
-# NowBridge Android Projesi (Samsung One UI Now Bar Köprüsü)
+# NowBridge Android Projesi (One UI 9 / One UI 8 / One UI 7 Now Bar Köprüsü)
 
-Bu paket, NowBridge web stüdyosunda tanımladığınız **3 uygulama kuralıyla** otomatik oluşturulan eksiksiz Android Studio (Kotlin) projesidir.
+Bu paket, **3 aktif uygulama kuralıyla** otomatik oluşturulan Android Studio (Kotlin) projesidir.
 
-## 1. Yöntem: Android Studio ile APK Derleme (Önerilen)
+## Android 17 / One UI 9 ve Android 16 / One UI 8 Kurulumu
 
-1. İndirdiğiniz `NowBridge-Android-Project.zip` dosyasını bir klasöre çıkarın.
-2. **Android Studio**'yu açın ve **Open** seçeneğiyle bu klasörü seçin.
-3. Gradle senkronizasyonu tamamlandıktan sonra üst menüden **Build > Build Bundle(s) / APK(s) > Build APK(s)** yolunu izleyin.
-4. Oluşan APK dosyasını şu konumda bulacaksınız:
-   `app/build/outputs/apk/debug/app-debug.apk`
-5. APK dosyasını Samsung Galaxy telefonunuza aktarıp yükleyin.
+NowBridge, Android 16 ve Android 17 (One UI 8 / One UI 9) cihazlarda yerel `android.app.Notification.Builder` + `Notification.ProgressStyle` + `setShortCriticalText` + `EXTRA_REQUEST_PROMOTED_ONGOING` API'sini kullanır (uyarı/alerting bildirim kanalı ile).
 
-## 2. Yöntem: Android Studio Kurmadan GitHub Actions ile APK Alma
+Sideload edilen (debug) bir APK'nın Samsung Now Bar'da görünmesi için kurulum sonrası şu 4 adımı uygulayın:
 
-1. GitHub'da yeni bir depo (repository) oluşturun ve bu klasördeki tüm dosyaları (`.github/workflows/build-apk.yml` dahil) yükleyin.
-2. GitHub'da **Actions** sekmesine girin, **Build Debug APK** akışının bitmesini bekleyin.
-3. Sayfanın altındaki **Artifacts** bölümünden `NowBridge-debug-apk` dosyasını doğrudan telefonunuza indirin.
+1. Uygulama içinden **1. Bildirim Gönderme İzni**, **2. Bildirim Okuma İzni** ve **3. Canlı Güncelleme İzni** düğmelerini onaylayın.
+2. **4. Geliştirici Seçenekleri** düğmesinden **Tüm uygulamalar için canlı bildirimler (Live notifications for all apps)** ayarını açın. Zaten açıksa APK'yı kurduktan sonra **kapatıp tekrar açın** (ve gerekirse cihazı yeniden başlatın) ki SystemUI yeni debug paketini kaydetsin.
+3. **Ayarlar > Kilit ekranı ve AOD > Now Bar > Canlı bildirimler** menüsünde **NowBridge** anahtarının açık olduğunu ve kilit ekranı bildirimlerinin **İçeriği göster** ayarında olduğunu doğrulayın.
+4. Uygulama ana ekranındaki **Test A: Android 16/17 ProgressStyle (One UI 9 Yerel)** düğmesine dokunun ve ekrandaki `canPostPromoted` ile `hasPromotableCharacteristics` sonuçlarını kontrol edin.
 
-## Samsung Galaxy Cihazda Kurulum
+## Yedek Mod & One UI 7 (Android 15)
 
-1. Telefonunuzda **NowBridge** uygulamasını açın.
-2. **1. Bildirim İzni Ver** ve **2. Bildirim Erişimini Aç** adımlarını tamamlayın.
-3. Galaxy cihazınızda **Ayarlar > Kilit ekranı ve AOD > Now Bar > Canlı bildirimler** seçeneğinin açık olduğundan emin olun.
-4. **3. Now Bar Test Bildirimi Gönder** düğmesiyle kilit ekranında canlı kartı test edin.
+- Samsung cihazınız sideload debug APK'ya rağmen `ProgressStyle` kartını Now Bar'a yükseltmezse veya One UI 7 (Android 15) kullanıyorsanız, **Test B: MediaSession Now Bar Kartı (Yedek Mod)** düğmesini kullanın.
+- Bu mod için **Ayarlar > Kilit ekranı ve AOD > Now Bar > Medya oynatıcı** seçeneği açık olmalıdır.
+
+## APK Derleme Adımları
+
+1. ZIP dosyasını çıkarın ve **Android Studio** ile açın.
+2. **Build > Build Bundle(s) / APK(s) > Build APK(s)** ile `app/build/outputs/apk/debug/app-debug.apk` dosyasını üretin.
+3. APK'yı telefona kurup **Test A** (ve gerekirse **Test B**) ile tanılama çıktısını kontrol edin.

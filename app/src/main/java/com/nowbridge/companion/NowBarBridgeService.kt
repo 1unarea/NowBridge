@@ -1,13 +1,11 @@
 package com.nowbridge.companion
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.graphics.Color
-import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class BridgeRuleConfig(
     val appName: String,
@@ -19,10 +17,6 @@ data class BridgeRuleConfig(
 )
 
 class NowBarBridgeService : NotificationListenerService() {
-
-    companion object {
-        const val CHANNEL_ID = "nowbridge_live_channel"
-    }
 
     private val watchedPackages: Map<String, BridgeRuleConfig> = mapOf(
         "com.tranzmate" to BridgeRuleConfig(
@@ -53,15 +47,7 @@ class NowBarBridgeService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "NowBridge Canlı Bildirimler",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Desteklenmeyen uygulamalar için One UI Now Bar köprüsü"
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        NowBarNotifier.ensureChannels(this)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -75,6 +61,9 @@ class NowBarBridgeService : NotificationListenerService() {
         val body = bigText.ifBlank { text }
 
         if (title.isBlank() && body.isBlank()) return
+
+        val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        NowBarNotifier.appendCapturedLog(this, "[$timeStr] ${config.appName}: $title | $body")
 
         val combined = "$title $body"
         if (config.keywords.isNotEmpty()) {
@@ -90,43 +79,42 @@ class NowBarBridgeService : NotificationListenerService() {
 
         val shortChip = (extractedMetric ?: config.appName.take(10)).take(14)
         val estimatedProgress = estimateProgress(combined)
-
-        val liveExtras = Bundle().apply {
-            putBoolean("android.requestPromotedOngoing", true)
-            if (config.showInStatusBar) {
-                putString("android.shortCriticalText", shortChip)
-            }
+        val displayTitle = if (extractedMetric != null) {
+            "${config.appName} · $extractedMetric"
+        } else {
+            title.ifBlank { config.appName }
         }
+        val displaySubtitle = body.ifBlank { title.ifBlank { "Canlı takip aktif" } }
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle(title.ifBlank { config.appName })
-            .setContentText(body.ifBlank { "Canlı takip aktif" })
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setProgress(100, estimatedProgress, false)
-            .setColor(parseSafeColor(config.accentHex))
-            .setVisibility(
-                if (config.showOnLockscreen) {
-                    NotificationCompat.VISIBILITY_PUBLIC
-                } else {
-                    NotificationCompat.VISIBILITY_PRIVATE
-                }
+        if (NowBarNotifier.shouldUseMediaFallback(this)) {
+            NowBarNotifier.postMediaSessionNowBar(
+                context = this,
+                notificationId = NowBarNotifier.ACTIVE_NOTIFICATION_ID,
+                title = displayTitle,
+                subtitle = displaySubtitle,
+                progress = estimatedProgress,
+                accentHex = config.accentHex,
+                contentIntent = sbn.notification.contentIntent
             )
-            .addExtras(liveExtras)
-
-        val contentIntent = sbn.notification.contentIntent
-        if (contentIntent != null) {
-            builder.setContentIntent(contentIntent)
+        } else {
+            NowBarNotifier.postAndroid16LiveUpdate(
+                context = this,
+                notificationId = sbn.packageName.hashCode(),
+                title = title.ifBlank { config.appName },
+                body = displaySubtitle,
+                shortChip = shortChip,
+                progress = estimatedProgress,
+                accentHex = config.accentHex,
+                showInStatusBar = config.showInStatusBar,
+                showOnLockscreen = config.showOnLockscreen,
+                contentIntent = sbn.notification.contentIntent
+            )
         }
-
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(sbn.packageName.hashCode(), builder.build())
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (!watchedPackages.containsKey(sbn.packageName)) return
-        getSystemService(NotificationManager::class.java).cancel(sbn.packageName.hashCode())
+        NowBarNotifier.clearAll(this)
     }
 
     private fun estimateProgress(content: String): Int {
@@ -142,7 +130,4 @@ class NowBarBridgeService : NotificationListenerService() {
         }
         return 55
     }
-
-    private fun parseSafeColor(hex: String): Int =
-        runCatching { Color.parseColor(hex) }.getOrDefault(Color.parseColor("#2563EB"))
 }

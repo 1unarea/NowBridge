@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Bildirim gösterme ve Android 16 / One UI Canlı Bildirim (Now Bar) yükseltme izinleri -->
+    <!-- Bildirim ve Android 16 / One UI 8 Canlı Güncelleme (Now Bar) izinleri -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
@@ -20,7 +20,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Moovit ve diğer desteklenmeyen uygulamaların bildirimlerini dinleyen servis -->
+        <!-- Moovit ve desteklenmeyen diğer uygulamaların bildirimlerini dinleyen servis -->
         <service
             android:name=".NowBarBridgeService"
             android:exported="true"
