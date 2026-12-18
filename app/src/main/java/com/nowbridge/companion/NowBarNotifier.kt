@@ -5,8 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -98,7 +98,9 @@ object NowBarNotifier {
         showInStatusBar: Boolean,
         showOnLockscreen: Boolean,
         contentIntent: PendingIntent? = null,
-        largeIcon: Bitmap? = null
+        smallIconRes: Int = R.drawable.ic_nb_bus,
+        trackerIconRes: Int = R.drawable.ic_nb_bus,
+        sourceAppName: String? = null
     ): NowBarPostResult {
         ensureChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -108,9 +110,14 @@ object NowBarNotifier {
         if (Build.VERSION.SDK_INT >= 36) {
             val canPost = nm.canPostPromotedNotifications()
             val progressStyle = Notification.ProgressStyle()
+                .setStyledByProgress(true)
                 .setProgress(safeProgress)
+                .setProgressTrackerIcon(Icon.createWithResource(context, trackerIconRes))
                 .addProgressSegment(
                     Notification.ProgressStyle.Segment(100).setColor(accentColor)
+                )
+                .addProgressPoint(
+                    Notification.ProgressStyle.Point(100)
                 )
 
             val promotedExtras = Bundle().apply {
@@ -118,7 +125,7 @@ object NowBarNotifier {
             }
 
             val builder = Notification.Builder(context, LIVE_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_directions)
+                .setSmallIcon(smallIconRes)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setOngoing(true)
@@ -134,11 +141,11 @@ object NowBarNotifier {
                 )
                 .addExtras(promotedExtras)
 
-            if (largeIcon != null) {
-                builder.setLargeIcon(largeIcon)
+            if (!sourceAppName.isNullOrBlank()) {
+                builder.setSubText(sourceAppName)
             }
             if (showInStatusBar && shortChip.isNotBlank()) {
-                builder.setShortCriticalText(shortChip.take(14))
+                builder.setShortCriticalText(shortChip.take(10))
             }
             if (contentIntent != null) {
                 builder.setContentIntent(contentIntent)
@@ -171,7 +178,7 @@ object NowBarNotifier {
         }
 
         val legacyNotification = Notification.Builder(context, LIVE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(smallIconRes)
             .setContentTitle(title)
             .setContentText(body)
             .setOngoing(true)
@@ -180,7 +187,7 @@ object NowBarNotifier {
             .setColor(accentColor)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .apply {
-                if (largeIcon != null) setLargeIcon(largeIcon)
+                if (!sourceAppName.isNullOrBlank()) setSubText(sourceAppName)
                 if (contentIntent != null) setContentIntent(contentIntent)
             }
             .build()
@@ -204,7 +211,7 @@ object NowBarNotifier {
         progress: Int,
         accentHex: String,
         contentIntent: PendingIntent? = null,
-        largeIcon: Bitmap? = null
+        smallIconRes: Int = R.drawable.ic_nb_bus
     ): NowBarPostResult {
         ensureChannels(context)
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -214,28 +221,24 @@ object NowBarNotifier {
             mediaSession = it
         }
 
-        val metadataBuilder = MediaMetadata.Builder()
+        val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "NowBridge Canlı Takip")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 100_000L)
-
-        if (largeIcon != null) {
-            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, largeIcon)
-            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, largeIcon)
-        }
+            .build()
 
         val playbackState = PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
             .setState(PlaybackState.STATE_PLAYING, safeProgress * 1000L, 0f)
             .build()
 
-        session.setMetadata(metadataBuilder.build())
+        session.setMetadata(metadata)
         session.setPlaybackState(playbackState)
         session.isActive = true
 
         val builder = Notification.Builder(context, MEDIA_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setSmallIcon(smallIconRes)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setOngoing(true)
@@ -244,9 +247,6 @@ object NowBarNotifier {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
 
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon)
-        }
         if (contentIntent != null) {
             builder.setContentIntent(contentIntent)
         }
