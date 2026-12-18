@@ -3,9 +3,6 @@ package com.nowbridge.companion
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.View
@@ -24,6 +21,7 @@ data class BridgeRuleConfig(
     val keywords: List<String>,
     val extractRegex: String,
     val accentHex: String,
+    val defaultIconRes: Int,
     val showInStatusBar: Boolean,
     val showOnLockscreen: Boolean
 )
@@ -32,12 +30,17 @@ class NowBarBridgeService : NotificationListenerService() {
 
     private val trLocale: Locale = Locale.forLanguageTag("tr-TR")
     private val activeBridgedKeys = ConcurrentHashMap<String, String>()
-    private val appIconCache = ConcurrentHashMap<String, Bitmap>()
 
-    // Düğme veya gereksiz aksiyon etiketlerini temizlemek için kara liste
+    // Hem İngilizce (Locale.ROOT) hem Türkçe (tr-TR) eşleşmesi için kara liste
     private val ignoredActionLabels = setOf(
         "end trip", "stop trip", "end", "stop", "cancel", "dismiss", "close", "exit",
         "yolculuğu bitir", "yolculuğu sonlandır", "bitir", "sonlandır", "iptal", "kapat", "durdur"
+    )
+
+    // Satır içine yapışık gelen aksiyon yazılarını da temizler ("570 m · END TRIP" -> "570 m")
+    private val inlineActionStripRegex = Regex(
+        "\\b(?:end\\s+trip|stop\\s+trip|yolculuğu\\s+bitir|yolculuğu\\s+sonlandır)\\b",
+        RegexOption.IGNORE_CASE
     )
 
     private val watchedPackages: Map<String, BridgeRuleConfig> = mapOf(
@@ -50,6 +53,7 @@ class NowBarBridgeService : NotificationListenerService() {
             ),
             extractRegex = "(?<eta>\\d+\\s*(?:dk|dakika|mins?|min))|(?<stops>\\d+\\s*(?:durak|stops?))|(?<dist>\\d+(?:[.,]\\d+)?\\s*(?:km|m)\\b)|(?<clock>\\b\\d{1,2}:\\d{2}\\b)",
             accentHex = "#F97316",
+            defaultIconRes = R.drawable.ic_nb_bus,
             showInStatusBar = true,
             showOnLockscreen = true
         ),
@@ -58,6 +62,7 @@ class NowBarBridgeService : NotificationListenerService() {
             keywords = listOf("kurye", "yolda", "hazırlanıyor", "dakika", "dk", "teslim", "min"),
             extractRegex = "(?<eta>\\d+[-–]?\\d*\\s*(?:dk|dakika|min))",
             accentHex = "#5D3EBC",
+            defaultIconRes = R.drawable.ic_nb_delivery,
             showInStatusBar = true,
             showOnLockscreen = true
         ),
@@ -66,6 +71,7 @@ class NowBarBridgeService : NotificationListenerService() {
             keywords = listOf("sürücü", "yaklaşıyor", "plaka", "dakika", "dk", "geldi", "min"),
             extractRegex = "(?<eta>\\d+\\s*(?:dk|dakika|min))|(?<plate>\\d{2}\\s?[A-Z]{1,3}\\s?\\d{2,4})",
             accentHex = "#EAB308",
+            defaultIconRes = R.drawable.ic_nb_taxi,
             showInStatusBar = true,
             showOnLockscreen = true
         )
@@ -132,11 +138,13 @@ class NowBarBridgeService : NotificationListenerService() {
         )
 
         val combined = "$title $body".trim()
-        val normalized = combined.lowercase(trLocale)
+        val normalizedTr = combined.lowercase(trLocale)
+        val normalizedEn = combined.lowercase(Locale.ROOT)
 
         if (config.keywords.isNotEmpty()) {
             val matchedKeyword = config.keywords.any { kw ->
-                normalized.contains(kw.lowercase(trLocale))
+                normalizedTr.contains(kw.lowercase(trLocale)) ||
+                    normalizedEn.contains(kw.lowercase(Locale.ROOT))
             }
             if (!matchedKeyword && !sbn.isOngoing) return
         }
@@ -145,13 +153,13 @@ class NowBarBridgeService : NotificationListenerService() {
             Regex(config.extractRegex, RegexOption.IGNORE_CASE).find(combined)?.value
         }.getOrNull()
 
-        val shortChip = (extractedMetric ?: config.appName.take(10)).take(14)
-        val estimatedProgress = estimateProgress(normalized)
+        val shortChip = (extractedMetric ?: config.appName.take(8)).take(10)
+        val estimatedProgress = estimateProgress(normalizedEn)
         val displayTitle = title.ifBlank {
             if (extractedMetric != null) "${config.appName} · $extractedMetric" else config.appName
         }
         val displaySubtitle = body.ifBlank { extractedMetric ?: "Canlı takip aktif" }
-        val appLogo = loadAppIconBitmap(sbn.packageName)
+        val dynamicIconRes = pickDynamicIcon(sbn.packageName, normalizedEn, normalizedTr, config.defaultIconRes)
 
         activeBridgedKeys[sbn.packageName] = sbn.key
 
@@ -164,7 +172,7 @@ class NowBarBridgeService : NotificationListenerService() {
                 progress = estimatedProgress,
                 accentHex = config.accentHex,
                 contentIntent = sbn.notification.contentIntent,
-                largeIcon = appLogo
+                smallIconRes = dynamicIconRes
             )
         } else {
             NowBarNotifier.postAndroid16LiveUpdate(
@@ -178,15 +186,28 @@ class NowBarBridgeService : NotificationListenerService() {
                 showInStatusBar = config.showInStatusBar,
                 showOnLockscreen = config.showOnLockscreen,
                 contentIntent = sbn.notification.contentIntent,
-                largeIcon = appLogo
+                smallIconRes = dynamicIconRes,
+                trackerIconRes = dynamicIconRes,
+                sourceAppName = config.appName
             )
         }
     }
 
-    /**
-     * Hem standart extras hem de RemoteViews (bigContentView + contentView) metinlerini birleştirir;
-     * düğme yazılarını ("END TRIP" vb.) ve tek başına duran nokta/ayırıcıları temizler.
-     */
+    private fun pickDynamicIcon(
+        pkg: String,
+        lowerEn: String,
+        lowerTr: String,
+        fallbackRes: Int
+    ): Int {
+        if (pkg == "com.tranzmate") {
+            if (lowerEn.contains("walk") || lowerTr.contains("yürü")) {
+                return R.drawable.ic_nb_walk
+            }
+            return R.drawable.ic_nb_bus
+        }
+        return fallbackRes
+    }
+
     private fun extractNotificationContent(sbn: StatusBarNotification): Triple<String, String, String> {
         val notification = sbn.notification
         val extras = notification.extras
@@ -209,8 +230,6 @@ class NowBarBridgeService : NotificationListenerService() {
         addIfUseful(notification.tickerText)
 
         val extrasCount = parts.size
-
-        // Özel arayüzdeki (bigContentView / contentView) ek bilgileri (ETA, hat, süre vb.) de topla
         val rvTexts = extractRemoteViewsTexts(sbn)
         rvTexts.forEach { addIfUseful(it) }
 
@@ -261,7 +280,6 @@ class NowBarBridgeService : NotificationListenerService() {
     }
 
     private fun collectTextViews(view: View, out: MutableSet<String>) {
-        // Gizli görünümleri ve aksiyon düğmelerini ("END TRIP" vb.) atla
         if (view.visibility != View.VISIBLE) return
         if (view is Button) return
 
@@ -279,6 +297,8 @@ class NowBarBridgeService : NotificationListenerService() {
 
     private fun cleanPiece(raw: String): String {
         return raw
+            .replace(inlineActionStripRegex, "")
+            .replace(Regex("\\s*[·•|]+\\s*"), " · ")
             .replace(Regex("\\s+"), " ")
             .trim()
             .trim('·', '•', '|', '-', '–', '—')
@@ -287,30 +307,11 @@ class NowBarBridgeService : NotificationListenerService() {
 
     private fun isUsefulText(text: String): Boolean {
         if (text.isBlank()) return false
-        // İçinde en az bir harf veya rakam olmalı (tek başına "·" veya "..." elenir)
         if (text.none { it.isLetterOrDigit() }) return false
-        val lower = text.lowercase(trLocale)
-        if (lower in ignoredActionLabels) return false
+        val lowerRoot = text.lowercase(Locale.ROOT)
+        val lowerTr = text.lowercase(trLocale)
+        if (lowerRoot in ignoredActionLabels || lowerTr in ignoredActionLabels) return false
         return true
-    }
-
-    private fun loadAppIconBitmap(targetPackage: String): Bitmap? {
-        appIconCache[targetPackage]?.let { return it }
-        return runCatching {
-            val drawable = packageManager.getApplicationIcon(targetPackage)
-            drawableToBitmap(drawable, 128).also { bmp ->
-                appIconCache[targetPackage] = bmp
-            }
-        }.getOrNull()
-    }
-
-    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
-        val copy = drawable.constantState?.newDrawable()?.mutate() ?: drawable
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        copy.setBounds(0, 0, canvas.width, canvas.height)
-        copy.draw(canvas)
-        return bitmap
     }
 
     private fun estimateProgress(normalizedContent: String): Int {
